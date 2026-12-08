@@ -49,6 +49,7 @@ th{position:sticky;top:0;background:var(--soft);font-family:"IBM Plex Sans",sans
 .cv{position:relative;height:340px;margin-top:10px;background:#fff;border-radius:6px;padding:8px}.gen{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;align-items:end}.gen label,.sel label{display:block;font-size:12px;color:var(--mut)}.gen input,.gen select,.sel select,#tf{width:100%;padding:8px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink);font:13px "IBM Plex Mono",monospace}.sel{display:flex;gap:10px;margin-top:12px;flex-wrap:wrap}.sel label{flex:1;min-width:140px}
 footer{background:#1b2433;color:#e8ecf3;border-radius:10px;padding:14px 18px;text-align:center;font-size:14px}
 footer div+div{margin-top:2px}
+.ctl label{display:flex;gap:6px;align-items:center;color:var(--mut);font-size:14px}.ctl select{padding:8px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink);font:14px "IBM Plex Sans",sans-serif}.ctl input[type=checkbox]{width:auto}
 [hidden]{display:none!important}
 @media(max-width:560px){.or{grid-template-columns:1fr}h1{font-size:23px}}
 </style>
@@ -81,12 +82,12 @@ footer div+div{margin-top:2px}
     <div><label>Proceso</label><select id="gp"><option value="c">Carga</option><option value="d">Descarga</option></select></div>
     <div><label>V₀ (V)</label><input id="gv" type="number" value="5" step="any"></div>
     <div><label>R (Ω)</label><input id="gr" type="number" value="1000" step="any"></div>
-    <div><label>C (µF)</label><input id="gc" type="number" value="100" step="any"></div>
+    <div><label>C (µF)</label><input id="gc" type="number" value="1000" step="any"></div>
     <div><label>Puntos</label><input id="gn" type="number" value="21" min="3"></div>
     <button class="p" id="genRC">Generar</button>
   </div>
   <div style="margin-top:12px"><label for="tf" class="hint">Función teórica f(x), opcional. Usa x, exp(), sin(), ^</label>
-  <input id="tf" placeholder="5*(1-exp(-x/0.1))"><div id="tmsg" class="hint" style="margin:4px 0 0"></div></div>
+  <input id="tf" placeholder="5*(1-exp(-x/1))"><div id="tmsg" class="hint" style="margin:4px 0 0"></div></div>
 </section>
 
 <section class="card">
@@ -94,16 +95,27 @@ footer div+div{margin-top:2px}
   <p class="hint">Los botones se activan al cargar al menos dos puntos.</p>
   <div class="row" id="methods">
     <button class="m" data-m="lagrange" disabled>Interpolación de Lagrange</button>
-    <button class="m" data-m="deriv" disabled>Diferencias centradas</button>
+    <button class="m" data-m="deriv" disabled>Derivación numérica</button>
     <button class="m" data-m="trap" disabled>Regla del trapecio</button>
     <button class="m" data-m="simpson" disabled>Simpson 1/3</button>
     <button class="m" data-m="spline" disabled>Splines cúbicos</button>
   </div>
 </section>
 
+<section class="card">
+  <h2>3. Ecuación diferencial del RC: Euler y Runge-Kutta 4</h2>
+  <p class="hint">Resuelve dV/dt = (Vs − V)/(R·C) con el proceso, V₀, R y C de la sección del circuito RC. No necesita datos cargados; si cargas mediciones se dibujan encima para compararlas.</p>
+  <div class="ctl"><label>Paso h (s) <input id="oh" type="number" value="0.25" step="any" min="0"></label><label>t final (s) <input id="ot" type="number" value="5" step="any"></label></div>
+  <div class="row" id="odes"><button class="m" data-m="euler">Euler</button><button class="m" data-m="rk4">Runge-Kutta 4</button><button class="m" data-m="odecmp">Comparar Euler vs RK4</button></div>
+</section>
+
 <section class="card" id="result" hidden>
   <h2 id="rt"></h2>
   <div class="formula" id="rf"></div>
+  <div class="ctl" id="rd" hidden>
+    <label>Esquema <select id="dsch"><option value="c">Centrada (extremos de 2.º orden)</option><option value="f">Hacia adelante</option><option value="b">Hacia atrás</option></select></label>
+    <label><input type="checkbox" id="dtau" checked> Datos de un RC: calcular τ (usa proceso y V₀ del circuito RC)</label>
+  </div>
   <div class="ctl" id="rc" hidden>
     <label for="xq">Evaluar en x =</label><input type="number" id="xq" step="any"><button class="p" id="calc">Calcular</button>
   </div>
@@ -246,12 +258,26 @@ const M={
   $('rtab').innerHTML='';
  },
  deriv(){
-  $('rt').textContent='Diferencias centradas';
-  $('rf').textContent='f′(xᵢ) ≈ (yᵢ₊₁ − yᵢ₋₁)/(xᵢ₊₁ − xᵢ₋₁)  en puntos interiores; diferencia hacia adelante/atrás en los extremos';
-  const n=X.length,d=X.map((_,i)=>i===0?(Y[1]-Y[0])/(X[1]-X[0]):i===n-1?(Y[n-1]-Y[n-2])/(X[n-1]-X[n-2]):(Y[i+1]-Y[i-1])/(X[i+1]-X[i-1]));
-  $('rk').innerHTML=kpi('Puntos derivados',n)+kpi('Valor máximo de f′',f(Math.max(...d)))+kpi('Valor mínimo de f′',f(Math.min(...d)));
+  $('rt').textContent='Derivación numérica';
+  const sc=$('dsch').value,n=X.length,h=(X[n-1]-X[0])/(n-1),uni=X.every((x,i)=>Math.abs(x-(X[0]+i*h))<=1e-6*Math.abs(X[n-1]-X[0]));
+  $('rf').textContent={c:'Interior: f′(xᵢ) ≈ (yᵢ₊₁ − yᵢ₋₁)/(xᵢ₊₁ − xᵢ₋₁), error O(h²).  Extremos (h constante): (−3y₀ + 4y₁ − y₂)/(2h) y (3yₙ − 4yₙ₋₁ + yₙ₋₂)/(2h), error O(h²)',f:'f′(xᵢ) ≈ (yᵢ₊₁ − yᵢ)/(xᵢ₊₁ − xᵢ), error O(h); el último punto usa diferencia hacia atrás',b:'f′(xᵢ) ≈ (yᵢ − yᵢ₋₁)/(xᵢ − xᵢ₋₁), error O(h); el primer punto usa diferencia hacia adelante'}[sc];
+  const fw=i=>(Y[i+1]-Y[i])/(X[i+1]-X[i]),bw=i=>(Y[i]-Y[i-1])/(X[i]-X[i-1]),ce=i=>(Y[i+1]-Y[i-1])/(X[i+1]-X[i-1]),d=[],esq=[];
+  for(let i=0;i<n;i++){let v,e;
+    if(sc==='f'){if(i<n-1){v=fw(i);e='adelante'}else{v=bw(i);e='atrás (extremo)'}}
+    else if(sc==='b'){if(i>0){v=bw(i);e='atrás'}else{v=fw(i);e='adelante (extremo)'}}
+    else if(i>0&&i<n-1){v=ce(i);e='centrada'}
+    else if(uni&&n>=3&&i===0){v=(-3*Y[0]+4*Y[1]-Y[2])/(2*h);e='adelante O(h²)'}
+    else if(uni&&n>=3){v=(3*Y[n-1]-4*Y[n-2]+Y[n-3])/(2*h);e='atrás O(h²)'}
+    else if(i===0){v=fw(0);e='adelante'}else{v=bw(i);e='atrás'}
+    d.push(v);esq.push(e)}
+  const rc=$('dtau').checked,ch=$('gp').value==='c',V0=+$('gv').value,tl=X.map((_,i)=>ch?(V0-Y[i])/d[i]:-Y[i]/d[i]);
+  const ok=tl.filter(v=>Number.isFinite(v)&&v>0).sort((a,b)=>a-b),med=ok.length?ok[Math.floor(ok.length/2)]:NaN,tT=+$('gr').value*+$('gc').value*1e-6;
+  $('rk').innerHTML=kpi('Puntos derivados',n)+kpi('Valor máximo de f′',f(Math.max(...d)))+kpi('Valor mínimo de f′',f(Math.min(...d)))+
+    (rc&&Number.isFinite(med)?kpi('τ medido (mediana)',f(med,4)+' s')+kpi('τ teórico R·C',f(tT,4)+' s')+kpi('Error relativo de τ',f(Math.abs(med-tT)/tT*100,3)+' %'):'');
   draw([lnSet('f′(x) aproximada',X.map((x,i)=>({x,y:d[i]}))),{label:'Puntos f′',data:X.map((x,i)=>({x,y:d[i]})),backgroundColor:css('--acc'),pointRadius:4,showLine:false}]);
-  $('rtab').innerHTML=table(['i','x','y','f′(x)','Esquema'].concat(TD?['f′ teórica','Error']:[]).concat(CAP?['i = C·f′ (A)']:[]),X.map((x,i)=>[i,f(x),f(Y[i]),f(d[i]),i===0?'adelante':i===n-1?'atrás':'centrada'].concat(TD?[f(TD(x)),f(Math.abs(d[i]-TD(x)),6)]:[]).concat(CAP?[f(CAP*d[i],8)]:[])));
+  $('rtab').innerHTML=(rc?'<p class="hint">τ local: '+(ch?'(V₀ − V)/V′':'−V/V′')+' en cada punto; en un RC ideal es constante e igual a R·C.</p>':'')+
+    table(['i','x','y','f′(x)','Esquema'].concat(TD?['f′ teórica','Error']:[]).concat(CAP?['i = C·f′ (A)']:[]).concat(rc?['τ local (s)']:[]),
+    X.map((x,i)=>[i,f(x),f(Y[i]),f(d[i]),esq[i]].concat(TD?[f(TD(x)),f(Math.abs(d[i]-TD(x)),6)]:[]).concat(CAP?[f(CAP*d[i],8)]:[]).concat(rc?[f(tl[i],4)]:[])));
  },
  trap(){
   $('rt').textContent='Regla del trapecio compuesta';
@@ -287,6 +313,39 @@ const M={
   $('rtab').innerHTML=table(['Tramo','xᵢ','xᵢ₊₁','a','b','c','d'],co.map((c,i)=>[i,f(X[i]),f(X[i+1]),f(c.a),f(c.b),f(c.c),f(c.d)]));
  }
 };
+function ode(){
+  const ch=$('gp').value==='c',V0=+$('gv').value,tau=+$('gr').value*+$('gc').value*1e-6,h=+$('oh').value,T=+$('ot').value;
+  if(!(V0>0&&tau>0&&h>0&&T>h&&T/h<=2000))return null;
+  const Vs=ch?V0:0;
+  return {ch,V0,tau,h,n:Math.round(T/h),y0:ch?0:V0,F:(t,v)=>(Vs-v)/tau,ex:t=>ch?V0*(1-Math.exp(-t/tau)):V0*Math.exp(-t/tau)};
+}
+function integ(p,kind){
+  const t=[0],y=[p.y0];
+  for(let i=0;i<p.n;i++){const ti=i*p.h,yi=y[i];let yn;
+    if(kind==='euler')yn=yi+p.h*p.F(ti,yi);
+    else{const k1=p.F(ti,yi),k2=p.F(ti+p.h/2,yi+p.h*k1/2),k3=p.F(ti+p.h/2,yi+p.h*k2/2),k4=p.F(ti+p.h,yi+p.h*k3);yn=yi+p.h/6*(k1+2*k2+2*k3+k4)}
+    y.push(yn);t.push((i+1)*p.h)}
+  return {t,y};
+}
+const ODE_NAME={euler:'Euler',rk4:'Runge-Kutta 4'},ODE_COL={euler:'#d97706',rk4:'#14705a'};
+function odeShow(kinds){
+  const p=ode();
+  $('rt').textContent=kinds.length>1?'Euler vs Runge-Kutta 4':ODE_NAME[kinds[0]]+' aplicado al circuito RC';
+  if(!p){$('rf').textContent='';$('rk').innerHTML='<div class="status err">Revisa V₀, R, C, h y t final: todos positivos, t final > h y máximo 2 000 pasos.</div>';$('rtab').innerHTML='';if(chart){chart.destroy();chart=null}return}
+  $('rf').textContent=(kinds.length>1?'':kinds[0]==='euler'?'yₙ₊₁ = yₙ + h·f(tₙ, yₙ)':'yₙ₊₁ = yₙ + (h/6)(k₁ + 2k₂ + 2k₃ + k₄),  k₁ = f(tₙ,yₙ), k₂ = f(tₙ+h/2, yₙ+h·k₁/2), k₃ = f(tₙ+h/2, yₙ+h·k₂/2), k₄ = f(tₙ+h, yₙ+h·k₃)')+
+    (kinds.length>1?'Euler: yₙ₊₁ = yₙ + h·f.   RK4: yₙ₊₁ = yₙ + (h/6)(k₁ + 2k₂ + 2k₃ + k₄).   ':'   ')+'Con f(t,V) = (Vs − V)/(R·C), '+(p.ch?'Vs = V₀ y V(0) = 0 (carga)':'Vs = 0 y V(0) = V₀ (descarga)');
+  const R=kinds.map(k=>({k,...integ(p,k)})),T=p.n*p.h;
+  const err=r=>r.y.map((v,i)=>Math.abs(v-p.ex(r.t[i])));
+  let ks=kpi('τ = R·C',f(p.tau,6)+' s')+kpi('h/τ',f(p.h/p.tau,4))+kpi('Pasos',p.n);
+  R.forEach(r=>{const e=err(r);r.e=e;ks+=kpi(ODE_NAME[r.k]+': error máx. (V)',f(Math.max(...e),8))+kpi(ODE_NAME[r.k]+': V final',f(r.y[p.n],6))});
+  $('rk').innerHTML=ks+kpi('V final exacto',f(p.ex(T),6));
+  const sets=[lnSet('Solución exacta',Array.from({length:241},(_,k)=>({x:T*k/240,y:p.ex(T*k/240)})),'#1b2433')];
+  R.forEach(r=>sets.push({...lnSet(ODE_NAME[r.k],r.t.map((x,i)=>({x,y:r.y[i]})),ODE_COL[r.k]),pointRadius:3}));
+  if(X.length)sets.push({...ptSet('Mediciones'),backgroundColor:'#c026d3',pointRadius:5});
+  draw(sets);
+  $('rtab').innerHTML=table(['t (s)','V exacta'].concat(R.map(r=>ODE_NAME[r.k])).concat(R.map(r=>'Error '+ODE_NAME[r.k])),R[0].t.map((t,i)=>[f(t,4),f(p.ex(t),6)].concat(R.map(r=>f(r.y[i],6))).concat(R.map(r=>f(r.e[i],8)))));
+}
+M.euler=()=>odeShow(['euler']);M.rk4=()=>odeShow(['rk4']);M.odecmp=()=>odeShow(['euler','rk4']);
 function qx(){
   let v=parseFloat($('xq').value);
   if(!Number.isFinite(v)){v=(X[0]+X[X.length-1])/2;$('xq').value=f(v)}
@@ -294,13 +353,14 @@ function qx(){
 }
 function run(m){
   cur=m;
-  document.querySelectorAll('#methods button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.m===m));
+  document.querySelectorAll('#methods button,#odes button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.m===m));
   $('result').hidden=false;
-  $('rc').hidden=!(m==='lagrange'||m==='spline');
+  $('rc').hidden=!(m==='lagrange'||m==='spline');$('rd').hidden=m!=='deriv';
   M[m]();
 }
-document.querySelectorAll('#methods button').forEach(b=>b.onclick=()=>{run(b.dataset.m);$('result').scrollIntoView({behavior:'smooth',block:'nearest'})});
+document.querySelectorAll('#methods button,#odes button').forEach(b=>b.onclick=()=>{run(b.dataset.m);$('result').scrollIntoView({behavior:'smooth',block:'nearest'})});
 $('calc').onclick=()=>cur&&run(cur);
+['dsch','dtau','gp','gv','gr','gc','oh','ot'].forEach(id=>$(id).addEventListener('change',()=>{if(cur&&(cur==='deriv'||cur.startsWith('euler')||cur==='rk4'||cur==='odecmp')&&(cur!=='deriv'||X.length))run(cur)}));
 $('xq').addEventListener('keydown',e=>{if(e.key==='Enter')$('calc').click()});
 </script>
 </body>
